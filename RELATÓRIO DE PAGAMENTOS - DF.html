@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Financeiro ENDE</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+
+    <style>
+        :root {
+            --ende-red: #E30613;
+            --ende-gray: #575756;
+            --white: #ffffff;
+            --bg: #f1f5f9;
+        }
+
+        body { font-family: 'Segoe UI', sans-serif; margin: 0; background: var(--bg); display: flex; color: #333; }
+
+        /* Sidebar */
+        #sidebar { width: 260px; background: var(--ende-gray); color: white; height: 100vh; position: fixed; padding: 20px; box-sizing: border-box; z-index: 100; border-right: 4px solid var(--ende-red); }
+        #sidebar h2 { color: var(--white); text-align: center; font-size: 1.1rem; margin-bottom: 30px; border-bottom: 2px solid var(--ende-red); padding-bottom: 10px; }
+        .menu-item { padding: 12px; margin: 8px 0; cursor: pointer; border-radius: 8px; transition: 0.3s; display: flex; align-items: center; gap: 10px; }
+        .menu-item:hover { background: var(--ende-red); }
+        .menu-item.active { background: var(--ende-red); box-shadow: 0 4px 10px rgba(0,0,0,0.2); }
+
+        /* Content Area */
+        #content { margin-left: 260px; width: calc(100% - 260px); padding: 30px; min-height: 100vh; box-sizing: border-box; }
+        .page { display: none; animation: fadeIn 0.4s ease; }
+        .page.active { display: block; }
+
+        /* Filter Bar */
+        .filter-bar { background: white; padding: 15px; border-radius: 12px; margin-bottom: 20px; display: flex; gap: 15px; flex-wrap: wrap; align-items: center; box-shadow: 0 2px 5px rgba(0,0,0,0.1); border-top: 3px solid var(--ende-red); }
+        
+        .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); margin-bottom: 20px; }
+        .grid-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 20px; }
+        
+        /* Table Styles */
+        table { width: 100%; border-collapse: collapse; background: white; border-radius: 8px; overflow: hidden; }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid #e2e8f0; font-size: 13px; }
+        th { background: #f8fafc; color: var(--ende-gray); font-weight: 700; text-transform: uppercase; border-bottom: 2px solid var(--ende-red); }
+
+        .btn { padding: 10px 18px; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; transition: 0.2s; display: inline-flex; align-items: center; gap: 8px; }
+        .btn-primary { background: var(--ende-red); color: white; }
+        .btn-success { background: #10b981; color: white; }
+        .btn-secondary { background: #64748b; color: white; }
+        .btn-danger { background: #dc2626; color: white; }
+        input, select { padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; }
+
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+        @media print {
+            #sidebar, .filter-bar, .btn, #searchForn { display: none !important; }
+            #content { margin-left: 0; width: 100%; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="sidebar">
+    <h2>DASHBOARD ENDE</h2>
+    <div class="menu-item active" onclick="nav('graficos')"><i class="fas fa-chart-line"></i> Painel Analítico</div>
+    <div class="menu-item" onclick="nav('relatorios')"><i class="fas fa-file-invoice-dollar"></i> Relatórios</div>
+    <div class="menu-item" onclick="nav('base')"><i class="fas fa-database"></i> Base de Dados</div>
+    <div class="menu-item" onclick="nav('manual')"><i class="fas fa-plus-circle"></i> Novo Lançamento</div>
+    <div class="menu-item" onclick="nav('massa')"><i class="fas fa-file-upload"></i> Importar Excel</div>
+</div>
+
+<div id="content">
+    <div class="filter-bar">
+        <div style="display:flex; gap:10px; align-items:center;">
+            <i class="fas fa-calendar-alt" style="color: var(--ende-red)"></i>
+            <span>Ano:</span> <select id="f_ano" onchange="atualizarSistema()"></select>
+            <span>Mês:</span> <select id="f_mes" onchange="atualizarSistema()"></select>
+            <span>Semana:</span> <input type="week" id="f_semana" onchange="atualizarSistema()">
+            <span>Dia:</span> <input type="date" id="f_dia" onchange="atualizarSistema()">
+            <button class="btn" onclick="limparFiltros()">Limpar</button>
+        </div>
+    </div>
+    
+    <div id="graficos" class="page active">
+        <div class="grid-charts">
+            <div class="card"><canvas id="chartBancos"></canvas></div>
+            <div class="card"><canvas id="chartAreas"></canvas></div>
+            <div class="card"><canvas id="chartTipos"></canvas></div>
+            <div class="card"><canvas id="chartTop10"></canvas></div>
+        </div>
+    </div>
+
+    <div id="relatorios" class="page">
+        <div class="card">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom:10px; flex-wrap: wrap; gap: 10px;">
+                <h4>Relatório Detalhado de Fornecedores</h4>
+                <div style="display: flex; gap: 10px;">
+                    <button class="btn btn-success" onclick="exportarExcel()"><i class="fas fa-file-excel"></i> Excel</button>
+                    <button class="btn btn-secondary" onclick="exportarPDF()"><i class="fas fa-file-pdf"></i> PDF</button>
+                    <input type="text" id="searchForn" placeholder="Pesquisar fornecedor..." onkeyup="renderRelatorios()" style="width:200px">
+                </div>
+            </div>
+            <div style="max-height: 450px; overflow-y: auto;">
+                <table>
+                    <thead><tr><th>Fornecedor</th><th>Tipo de Despesa</th><th>Total Acumulado</th></tr></thead>
+                    <tbody id="bodyForn"></tbody>
+                </table>
+            </div>
+        </div>
+        <div id="reportContainer" class="grid-charts"></div>
+    </div>
+
+    <div id="base" class="page">
+        <div class="card">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+                <h3>Base de Dados</h3>
+                <button class="btn btn-danger" onclick="excluirSelecionados()"><i class="fas fa-trash"></i> Excluir Seleção</button>
+            </div>
+            <table>
+                <thead>
+                    <tr>
+                        <th><input type="checkbox" id="selectAll" onclick="toggleSelectAll(this)"></th>
+                        <th>Data</th><th>Fornecedor</th><th>Tipo</th><th>Banco</th><th>Valor</th><th>Área</th>
+                    </tr>
+                </thead>
+                <tbody id="dbBody"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div id="manual" class="page">
+        <div class="card" style="max-width: 500px; margin: auto;">
+            <h3>Lançamento Manual</h3>
+            <input type="date" id="m_data" style="width:100%; margin-bottom:10px">
+            <input type="text" id="m_forn" placeholder="Fornecedor" style="width:100%; margin-bottom:10px">
+            <input type="text" id="m_tipo" placeholder="Tipo de Despesa" style="width:100%; margin-bottom:10px">
+            <input type="text" id="m_banco" placeholder="Banco" style="width:100%; margin-bottom:10px">
+            <input type="number" id="m_valor" placeholder="Valor" style="width:100%; margin-bottom:10px">
+            <input type="text" id="m_area" placeholder="Área" style="width:100%; margin-bottom:10px">
+            <button class="btn btn-primary" onclick="addManual()" style="width:100%">Salvar</button>
+        </div>
+    </div>
+
+    <div id="massa" class="page">
+        <div class="card" style="text-align: center;">
+            <h3>Importação DADOS_1.xlsx</h3>
+            <input type="file" id="excelInput" accept=".xlsx, .xls" style="margin: 20px 0;">
+            <br>
+            <button class="btn btn-primary" onclick="processarMassa()">Carregar Ficheiro</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    Chart.register(ChartDataLabels);
+    let dadosFinanceiros = JSON.parse(localStorage.getItem('fin_data')) || [];
+    let charts = {};
+
+    // Nova paleta diversificada solicitada
+    const coresDiversificadas = [
+        '#E30613', '#1e3a8a', '#575756', '#000000', '#78350f', '#d97706', '#6b21a8', // Base
+        '#ef4444', '#3b82f6', '#939598', '#262626', '#92400e', '#f59e0b', '#a855f7', // Tons médios
+        '#f87171', '#60a5fa', '#A7A9AC', '#404040', '#b45309', '#fbbf24', '#c084fc'  // Tons claros
+    ];
+
+    function initFiltros() {
+        const anoSel = document.getElementById('f_ano');
+        const mesSel = document.getElementById('f_mes');
+        const meses = ['Todos','Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+        anoSel.innerHTML = '<option value="">Todos</option>' + [2024, 2025, 2026].map(a => `<option value="${a}">${a}</option>`).join('');
+        mesSel.innerHTML = meses.map((m, i) => `<option value="${i === 0 ? '' : i}">${m}</option>`).join('');
+    }
+
+    function nav(id) {
+        document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+        document.querySelectorAll('.menu-item').forEach(m => m.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+        if(event && event.currentTarget.classList) event.currentTarget.classList.add('active');
+        atualizarSistema();
+    }
+
+    function formatarKz(v) {
+        return (v || 0).toLocaleString('pt-AO', { minimumFractionDigits: 2 }) + ' Kz';
+    }
+
+    function abreviarNumero(num) {
+        if (num >= 1000000) return (num / 1000000).toFixed(1) + 'M';
+        if (num >= 1000) return (num / 1000).toFixed(1) + 'k';
+        return num.toFixed(0);
+    }
+
+    function toggleSelectAll(source) {
+        const checkboxes = document.querySelectorAll('.row-checkbox');
+        checkboxes.forEach(cb => cb.checked = source.checked);
+    }
+
+    function excluirSelecionados() {
+        const selecionados = Array.from(document.querySelectorAll('.row-checkbox:checked')).map(cb => parseFloat(cb.dataset.id));
+        if (selecionados.length === 0) return alert("Selecione itens para excluir.");
+        
+        const senha = prompt("Senha de segurança:");
+        if (senha === "0123") {
+            if (confirm("Confirmar exclusão?")) {
+                dadosFinanceiros = dadosFinanceiros.filter(d => !selecionados.includes(d.id));
+                localStorage.setItem('fin_data', JSON.stringify(dadosFinanceiros));
+                atualizarSistema();
+            }
+        } else { alert("Senha incorreta."); }
+    }
+
+    function exportarExcel() {
+        const dados = getDadosFiltrados();
+        const ws = XLSX.utils.json_to_sheet(dados);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Dados");
+        XLSX.writeFile(wb, "Relatorio_ENDE.xlsx");
+    }
+
+    function exportarPDF() { window.print(); }
+
+    function getDadosFiltrados() {
+        const ano = document.getElementById('f_ano').value;
+        const mes = document.getElementById('f_mes').value;
+        const dia = document.getElementById('f_dia').value;
+        return dadosFinanceiros.filter(d => {
+            const dt = new Date(d.data);
+            return (!ano || dt.getFullYear() == ano) && (!mes || (dt.getMonth() + 1) == mes) && (!dia || d.data.includes(dia));
+        });
+    }
+
+    function atualizarSistema() {
+        const dados = getDadosFiltrados();
+        renderTabela(dados);
+        renderRelatorios(dados);
+        renderGraficos(dados);
+    }
+
+    function renderTabela(dados) {
+        document.getElementById('dbBody').innerHTML = dados.map(d => `
+            <tr>
+                <td><input type="checkbox" class="row-checkbox" data-id="${d.id}"></td>
+                <td>${new Date(d.data).toLocaleDateString('pt-PT')}</td>
+                <td>${d.forn}</td><td>${d.tipo}</td><td>${d.banco}</td>
+                <td><b>${formatarKz(d.valor)}</b></td><td>${d.area}</td>
+            </tr>
+        `).join('');
+    }
+
+    function agruparComTipo(dados) {
+        const res = dados.reduce((a, c) => {
+            if(!a[c.forn]) a[c.forn] = { valor: 0, tipo: c.tipo };
+            a[c.forn].valor += c.valor;
+            return a;
+        }, {});
+        return Object.entries(res).map(([name, obj]) => [name, obj.valor, obj.tipo]).sort((a,b) => b[1] - a[1]);
+    }
+
+    function agruparSimples(dados, prop) {
+        const res = dados.reduce((a, c) => {
+            const k = c[prop] || 'Outros';
+            a[k] = (a[k] || 0) + c.valor;
+            return a;
+        }, {});
+        return Object.entries(res).sort((a, b) => b[1] - a[1]);
+    }
+
+    function renderRelatorios(dadosInput) {
+        const dados = dadosInput || getDadosFiltrados();
+        const busca = (document.getElementById('searchForn').value || "").toLowerCase();
+        const fornecedores = agruparComTipo(dados).filter(f => f[0].toLowerCase().includes(busca));
+        document.getElementById('bodyForn').innerHTML = fornecedores.map(f => `
+            <tr><td>${f[0]}</td><td>${f[2]}</td><td><b>${formatarKz(f[1])}</b></td></tr>
+        `).join('');
+
+        const outros = [
+            { t: 'Por Banco', d: agruparSimples(dados, 'banco') },
+            { t: 'Por Área', d: agruparSimples(dados, 'area') }
+        ];
+        document.getElementById('reportContainer').innerHTML = outros.map(r => `
+            <div class="card">
+                <h4>${r.t}</h4>
+                <table><tbody>${r.d.map(i => `<tr><td>${i[0]}</td><td><b>${formatarKz(i[1])}</b></td></tr>`).join('')}</tbody></table>
+            </div>
+        `).join('');
+    }
+
+    function renderGraficos(dados) {
+        const setup = (id, label, dataArr, type) => {
+            if(charts[id]) charts[id].destroy();
+            const canvas = document.getElementById(id);
+            if(!canvas) return;
+
+            charts[id] = new Chart(canvas, {
+                type: type,
+                data: { 
+                    labels: dataArr.map(i=>i[0]), 
+                    datasets: [{
+                        data: dataArr.map(i=>i[1]), 
+                        backgroundColor: coresDiversificadas,
+                        borderWidth: 1
+                    }]
+                },
+                options: { 
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { 
+                        title: { display:true, text:label },
+                        legend: { position: 'bottom', labels: { boxWidth: 12 } },
+                        datalabels: { color: '#fff', font: { weight: 'bold' }, formatter: (v, ctx) => {
+                            let sum = ctx.dataset.data.reduce((a, b) => a + b, 0);
+                            return ((v * 100) / sum).toFixed(1) + "%";
+                        }}
+                    }
+                }
+            });
+        };
+
+        setup('chartBancos', 'Distribuição por Banco', agruparSimples(dados, 'banco'), 'pie');
+        setup('chartAreas', 'Despesas por Área', agruparSimples(dados, 'area'), 'doughnut');
+        setup('chartTipos', 'Categorias de Despesa', agruparSimples(dados, 'tipo'), 'pie');
+        
+        const t10 = agruparSimples(dados, 'forn').slice(0, 10);
+        if(charts['chartTop10']) charts['chartTop10'].destroy();
+        charts['chartTop10'] = new Chart(document.getElementById('chartTop10'), {
+            type: 'bar',
+            data: { labels: t10.map(i=>i[0]), datasets: [{ label: 'Valor (Kz)', data: t10.map(i=>i[1]), backgroundColor: coresDiversificadas }] },
+            options: {
+                indexAxis: 'y',
+                plugins: { 
+                    title: { display:true, text:'Top 10 Fornecedores' },
+                    datalabels: { anchor: 'end', align: 'right', color: '#444', formatter: (v) => abreviarNumero(v) }
+                },
+                scales: { x: { ticks: { callback: (v) => abreviarNumero(v) } } }
+            }
+        });
+    }
+
+    function addManual() {
+        const item = {
+            id: Math.random(),
+            data: document.getElementById('m_data').value,
+            forn: document.getElementById('m_forn').value,
+            tipo: document.getElementById('m_tipo').value,
+            banco: document.getElementById('m_banco').value,
+            valor: parseFloat(document.getElementById('m_valor').value) || 0,
+            area: document.getElementById('m_area').value
+        };
+        if(!item.data || !item.forn) return alert("Preencha os campos!");
+        dadosFinanceiros.push(item);
+        localStorage.setItem('fin_data', JSON.stringify(dadosFinanceiros));
+        atualizarSistema();
+        nav('graficos');
+    }
+
+    function processarMassa() {
+        const file = document.getElementById('excelInput').files[0];
+        if(!file) return;
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const wb = XLSX.read(new Uint8Array(e.target.result), {type: 'array', cellDates: true});
+            const json = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+            const novos = json.map(r => ({
+                id: Math.random(),
+                data: r.DATA || r.Data,
+                forn: r.FORNECEDOR || r.Fornecedor,
+                tipo: r.TIPO || r.Tipo,
+                banco: r.BANCO || r.Banco,
+                valor: parseFloat(r.VALOR || r.Valor) || 0,
+                area: r.ÁREA || r.Area
+            }));
+            dadosFinanceiros = [...dadosFinanceiros, ...novos];
+            localStorage.setItem('fin_data', JSON.stringify(dadosFinanceiros));
+            atualizarSistema();
+            nav('base');
+        };
+        reader.readAsArrayBuffer(file);
+    }
+
+    function limparFiltros() {
+        document.getElementById('f_ano').value = "";
+        document.getElementById('f_mes').value = "";
+        document.getElementById('f_dia').value = "";
+        atualizarSistema();
+    }
+
+    initFiltros();
+    atualizarSistema();
+</script>
+</body>
+</html>
